@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the generated Homebrew cask: Ruby syntax, the disk image URL and
-# checksum, the linked command, and that zap leaves the user's drafts.
+# per-architecture checksums, the linked command, and that zap leaves the user's drafts.
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -16,21 +16,24 @@ expect() {
   grep -qF -- "$1" "$tmp/draftmux.rb" || fail "cask lacks: $1"
 }
 
-sha=$(printf '%064d' 1)
-printf '%s  Draftmux-1.2.3-arm64.dmg\n' "$sha" >"$tmp/dmg.sha256"
-url='https://example.com/releases/v#{version}/Draftmux-#{version}-arm64.dmg'
+arm_sha=$(printf '%064d' 1)
+intel_sha=$(printf '%064d' 2)
+printf '%s  Draftmux-1.2.3-arm64.dmg\n' "$arm_sha" >"$tmp/arm.sha256"
+printf '%s  Draftmux-1.2.3-x86_64.dmg\n' "$intel_sha" >"$tmp/intel.sha256"
+url='https://example.com/releases/v#{version}/Draftmux-#{version}-#{arch}.dmg'
 homepage=https://example.com/draftmux
 
-"$generate" 1.2.3 "$tmp/dmg.sha256" "$url" "$homepage" >"$tmp/draftmux.rb"
+"$generate" 1.2.3 "$tmp/arm.sha256" "$tmp/intel.sha256" "$url" "$homepage" >"$tmp/draftmux.rb"
 ruby -c "$tmp/draftmux.rb" >/dev/null || fail "cask is not valid Ruby"
 
 expect 'cask "draftmux" do'
 expect 'version "1.2.3"'
-expect "sha256 \"$sha\""
+expect 'arch arm: "arm64", intel: "x86_64"'
+expect "sha256 arm:   \"$arm_sha\","
+expect "intel: \"$intel_sha\""
 expect "url \"$url\""
 expect "homepage \"$homepage\""
 expect 'auto_updates true'
-expect 'depends_on arch: :arm64'
 expect 'app "Draftmux.app"'
 expect 'binary "#{appdir}/Draftmux.app/Contents/MacOS/draftmux"'
 
@@ -69,14 +72,19 @@ reject() {
     fail "accepted invalid input: $*"
   fi
 }
-reject v1.2.3 "$tmp/dmg.sha256" "$url" "$homepage"
-reject 1.2.3-rc.1 "$tmp/dmg.sha256" "$url" "$homepage"
-reject 1.2.3 "$tmp/dmg.sha256" "$url"
-reject 1.2.3 "$tmp/missing.sha256" "$url" "$homepage"
-reject 1.2.3 "$tmp/dmg.sha256" "http://example.com/x.dmg" "$homepage"
-reject 1.2.3 "$tmp/dmg.sha256" 'https://example.com/"x.dmg' "$homepage"
-reject 1.2.3 "$tmp/dmg.sha256" "$url" ''
+sums=("$tmp/arm.sha256" "$tmp/intel.sha256")
+reject v1.2.3 "${sums[@]}" "$url" "$homepage"
+reject 1.2.3-rc.1 "${sums[@]}" "$url" "$homepage"
+reject 1.2.3 "${sums[@]}" "$url"
+reject 1.2.3 "$tmp/arm.sha256" "$url" "$homepage"
+reject 1.2.3 "$tmp/missing.sha256" "$tmp/intel.sha256" "$url" "$homepage"
+reject 1.2.3 "$tmp/arm.sha256" "$tmp/missing.sha256" "$url" "$homepage"
+reject 1.2.3 "${sums[@]}" "http://example.com/x-#{arch}.dmg" "$homepage"
+reject 1.2.3 "${sums[@]}" 'https://example.com/"x-#{arch}.dmg' "$homepage"
+reject 1.2.3 "${sums[@]}" 'https://example.com/x-arm64.dmg' "$homepage"
+reject 1.2.3 "${sums[@]}" "$url" ''
 printf 'not-a-checksum  Draftmux.dmg\n' >"$tmp/bad.sha256"
-reject 1.2.3 "$tmp/bad.sha256" "$url" "$homepage"
+reject 1.2.3 "$tmp/bad.sha256" "$tmp/intel.sha256" "$url" "$homepage"
+reject 1.2.3 "$tmp/arm.sha256" "$tmp/bad.sha256" "$url" "$homepage"
 
-echo "ok: cask installs the arm64 disk image, links draftmux and zaps only preferences, caches and saved state; invalid versions, checksums and URLs rejected"
+echo "ok: cask installs the arm64 or x86_64 disk image, links draftmux and zaps only preferences, caches and saved state; invalid versions, checksums and URLs rejected"

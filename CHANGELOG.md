@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New: Draftmux runs on Intel Macs. Each release has an x86_64 disk image and
+  app archive beside the Apple silicon ones; the install script, the Homebrew
+  cask and automatic updates pick the one for your Mac.
+
 ## v0.8.0 (2026-11-27)
 
 - New: Find text in a draft with `⌘F`. Matches are highlighted as you type; `↩`

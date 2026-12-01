@@ -16,14 +16,27 @@ fail() {
   exit 1
 }
 
-# A release VERSION whose command prints "VERSION ARGS".
+# This Mac's architecture, which install.sh must pick, and the other one.
+if [[ $(sysctl -n sysctl.proc_translated 2>/dev/null || true) == 1 || $(uname -m) == arm64 ]]; then
+  native=arm64 other=x86_64
+else
+  native=x86_64 other=arm64
+fi
+
+# A release VERSION whose command prints "VERSION ARGS", or "wrong arch" in
+# the other architecture's archive.
 release() {
-  local dir="$tmp/releases/download/v$1" name="Draftmux-$1-arm64-app"
-  mkdir -p "$dir" "$tmp/build/$1"
-  printf '#!/bin/sh\necho "%s $*"\n' "$1" >"$tmp/build/$1/draftmux"
-  "$script_dir/assemble-macos-app" "$tmp/build/$1/draftmux" "$1" "$tmp/build/$1" >/dev/null
-  tar -czf "$dir/$name.tar.gz" -C "$tmp/build/$1" Draftmux.app
-  (cd "$dir" && shasum -a 256 "$name.tar.gz" >"$name.sha256")
+  local dir="$tmp/releases/download/v$1" arch name output
+  for arch in "$native" "$other"; do
+    name="Draftmux-$1-$arch-app"
+    output="$1 \$*"
+    if [[ $arch == "$other" ]]; then output="wrong arch"; fi
+    mkdir -p "$dir" "$tmp/build/$arch/$1"
+    printf '#!/bin/sh\necho "%s"\n' "$output" >"$tmp/build/$arch/$1/draftmux"
+    "$script_dir/assemble-macos-app" "$tmp/build/$arch/$1/draftmux" "$1" "$tmp/build/$arch/$1" >/dev/null
+    tar -czf "$dir/$name.tar.gz" -C "$tmp/build/$arch/$1" Draftmux.app
+    (cd "$dir" && shasum -a 256 "$name.tar.gz" >"$name.sha256")
+  done
 }
 
 mkdir -p "$tmp/stubs"
@@ -73,7 +86,7 @@ grep -q "couldn't move Draftmux.app" "$tmp/install.log" || fail "unexpected fail
 
 # A different app at the destination stays, and nothing is linked.
 mkdir -p "$tmp/foreign/apps"
-cp -R "$tmp/build/1.0.0/Draftmux.app" "$tmp/foreign/apps/"
+cp -R "$tmp/build/$native/1.0.0/Draftmux.app" "$tmp/foreign/apps/"
 /usr/bin/plutil -replace CFBundleIdentifier -string com.example.Other "$tmp/foreign/apps/Draftmux.app/Contents/Info.plist"
 reject 2.0.0 foreign
 [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$tmp/foreign/apps/Draftmux.app/Contents/Info.plist") == com.example.Other ]] ||
@@ -104,9 +117,9 @@ run 2.0.0 moved || fail "refused a previous install's link: $(<"$tmp/install.log
 
 # A download that doesn't match its checksum installs nothing.
 release 3.0.0
-echo tampered >>"$tmp/releases/download/v3.0.0/Draftmux-3.0.0-arm64-app.tar.gz"
+echo tampered >>"$tmp/releases/download/v3.0.0/Draftmux-3.0.0-$native-app.tar.gz"
 reject 3.0.0 tampered
 grep -q "checksum mismatch" "$tmp/install.log" || fail "unexpected failure: $(<"$tmp/install.log")"
 [[ ! -e $tmp/tampered/apps && ! -e $tmp/tampered/.local ]] || fail "installed a tampered download"
 
-echo "ok: install.sh installs and updates the app and command link, restores the app after a failed swap, and leaves foreign apps, files, links and tampered downloads alone"
+echo "ok: install.sh installs and updates the $native app and command link, restores the app after a failed swap, and leaves foreign apps, files, links and tampered downloads alone"

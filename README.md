@@ -55,7 +55,7 @@ irm https://raw.githubusercontent.com/raine/draftmux/main/install.ps1 | iex
 
 ### macOS
 
-Requires an Apple silicon Mac with macOS 11 or later. The script installs
+Requires macOS 11 or later on Apple silicon or Intel. The script installs
 `Draftmux.app` in `/Applications`. With Homebrew, instead:
 
 ```sh

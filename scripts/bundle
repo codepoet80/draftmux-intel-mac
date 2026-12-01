@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Builds Draftmux.app from this checkout and prints its path on stdout:
 # target/release/Draftmux.app, or target/debug/Draftmux.app with --debug.
+# --target TRIPLE cross-compiles, for example for x86_64-apple-darwin on an
+# Apple silicon Mac, into target/TRIPLE/release/Draftmux.app; the triple's
+# standard library must be installed (rustup target add TRIPLE).
 #
 # The bundle holds the binary (app and CLI in one), the pi extension and the
 # app icon. It is ad-hoc signed, which is enough to run locally built copies;
@@ -8,19 +11,28 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: bundle [--debug]" >&2
+  echo "usage: bundle [--debug] [--target TRIPLE]" >&2
   exit 2
 }
 profile=release
-case $# in
-  0) ;;
-  1) [[ $1 == --debug ]] || usage; profile=debug ;;
-  *) usage ;;
-esac
+triple=
+while (( $# > 0 )); do
+  case $1 in
+    --debug) profile=debug; shift ;;
+    --target)
+      [[ $# -ge 2 && $2 =~ ^[a-z0-9_]+-apple-darwin$ ]] || usage
+      triple=$2
+      shift 2
+      ;;
+    *) usage ;;
+  esac
+done
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
-out="$target_dir/$profile/Draftmux.app"
+# Cargo puts a cross-compiled build under a directory named for its triple.
+build_dir="$target_dir${triple:+/$triple}/$profile"
+out="$build_dir/Draftmux.app"
 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/crates/draftmux/Cargo.toml" | head -n 1)"
 if [[ -z "$version" ]]; then
@@ -30,11 +42,12 @@ fi
 
 cargo_args=(--locked -p draftmux --manifest-path "$root/Cargo.toml" --target-dir "$target_dir")
 if [[ $profile == release ]]; then cargo_args+=(--release); fi
+if [[ -n $triple ]]; then cargo_args+=(--target "$triple"); fi
 cargo build "${cargo_args[@]}" >&2
 
-staging="$(mktemp -d "$target_dir/$profile/.bundle.XXXXXX")"
+staging="$(mktemp -d "$build_dir/.bundle.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
-app="$("$root/scripts/assemble-macos-app" "$target_dir/$profile/draftmux" "$version" "$staging")"
+app="$("$root/scripts/assemble-macos-app" "$build_dir/draftmux" "$version" "$staging")"
 identifier="$(plutil -extract CFBundleIdentifier raw "$root/macos/Info.plist")"
 codesign --force --identifier "$identifier" --sign - "$app" >&2
 codesign --verify --strict "$app"

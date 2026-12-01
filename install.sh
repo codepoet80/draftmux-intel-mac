@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/raine/draftmux/main/install.sh | sh
 #
-# macOS (Apple silicon): Draftmux.app in /Applications, or ~/Applications when
-# /Applications isn't writable, after checking its Developer ID signature.
+# macOS (Apple silicon, Intel): Draftmux.app in /Applications, or
+# ~/Applications when /Applications isn't writable, after checking its
+# Developer ID signature.
 # Linux (x86_64, arm64): the app tree in ~/.local/lib/draftmux. Both link
 # the draftmux command into ~/.local/bin. Running it again updates Draftmux.
 #
@@ -51,8 +52,21 @@ fetch() {
   fi
 }
 
+# The Mac's architecture as release-macos names it. A shell running under
+# Rosetta reports x86_64 on Apple silicon, which still gets the native build.
+macos_arch() {
+  if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+    echo arm64
+    return
+  fi
+  case $(uname -m) in
+    arm64 | x86_64) uname -m ;;
+    *) fail "unsupported Mac architecture: $(uname -m)" ;;
+  esac
+}
+
 install_macos() {
-  [ "$(uname -m)" = arm64 ] || fail "Draftmux for macOS needs an Apple silicon Mac"
+  arch=$(macos_arch)
   need codesign
   dir="${DRAFTMUX_APP_DIR:-/Applications}"
   if [ -z "${DRAFTMUX_APP_DIR:-}" ] && [ ! -w "$dir" ]; then dir="$HOME/Applications"; fi
@@ -74,7 +88,7 @@ install_macos() {
     esac
   fi
 
-  name="Draftmux-$version-arm64-app"
+  name="Draftmux-$version-$arch-app"
   fetch "$name.tar.gz" "$name.sha256"
   mkdir extracted
   tar -xzf "$name.tar.gz" -C extracted

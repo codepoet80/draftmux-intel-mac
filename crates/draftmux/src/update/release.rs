@@ -71,7 +71,14 @@ fn checksum_name(version: &Version) -> String {
 
 fn asset_stem(version: &Version) -> String {
     if cfg!(target_os = "macos") {
-        format!("Draftmux-{version}-arm64-app")
+        // scripts/release-macos names the architectures as `uname -m` does
+        // on macOS, which calls aarch64 arm64.
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            std::env::consts::ARCH
+        };
+        format!("Draftmux-{version}-{arch}-app")
     } else if cfg!(windows) {
         format!("Draftmux-{version}-windows-x86_64")
     } else {
@@ -170,6 +177,9 @@ mod tests {
                 "Draftmux-1.2.3-arm64.dmg",
                 "Draftmux-1.2.3-arm64-app.tar.gz",
                 "Draftmux-1.2.3-arm64-app.sha256",
+                "Draftmux-1.2.3-x86_64.dmg",
+                "Draftmux-1.2.3-x86_64-app.tar.gz",
+                "Draftmux-1.2.3-x86_64-app.sha256",
                 "Draftmux-1.2.3-linux-x86_64.tar.gz",
                 "Draftmux-1.2.3-linux-x86_64.sha256",
                 "Draftmux-1.2.3-linux-aarch64.tar.gz",
@@ -190,12 +200,21 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[test]
-    fn macos_takes_the_app_archive() {
+    fn apple_silicon_takes_the_arm64_app_archive() {
         assert_eq!(
             archive_name(&Version::new(1, 2, 3)),
             "Draftmux-1.2.3-arm64-app.tar.gz"
+        );
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    #[test]
+    fn intel_takes_the_x86_64_app_archive() {
+        assert_eq!(
+            archive_name(&Version::new(1, 2, 3)),
+            "Draftmux-1.2.3-x86_64-app.tar.gz"
         );
     }
 

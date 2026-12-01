@@ -67,9 +67,10 @@ website-serve PORT="8000":
 release BUMP="patch" *ARGS:
     cargo-release --skip-publish "$@"
 
-# Build a signed, notarized release disk image (needs Apple credentials)
-release-macos:
-    scripts/release-macos
+# Build a signed, notarized release disk image for arm64 or x86_64, by
+# default this Mac's (needs Apple credentials)
+release-macos *ARCH:
+    scripts/release-macos "$@"
 
 # Build an optimized Linux release tarball (run on Linux)
 release-linux:
@@ -79,8 +80,8 @@ release-linux:
 release-windows:
     scripts/release-windows
 
-# Print the Homebrew cask for a release disk image
-homebrew-cask VERSION CHECKSUM_FILE URL HOMEPAGE:
+# Print the Homebrew cask for a release's arm64 and x86_64 disk images
+homebrew-cask VERSION ARM_CHECKSUM INTEL_CHECKSUM URL HOMEPAGE:
     scripts/homebrew-cask "$@"
 
 # Regenerate macos/dmg from background.svg (needs rsvg-convert and uv)

@@ -1,7 +1,7 @@
 name: Release
 
-# A v* tag publishes a GitHub release of the signed, notarized macOS build,
-# of the x86_64 and arm64 Linux builds, which installed copies pick up
+# A v* tag publishes a GitHub release of the signed, notarized arm64 and
+# x86_64 macOS builds, of the x86_64 and arm64 Linux builds, which installed copies pick up
 # through the app's automatic updates, and of the x64 Windows build. Running the workflow by hand builds,
 # signs and notarizes the same files and keeps them as workflow artifacts
 # without publishing anything.
@@ -22,6 +22,10 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   macos:
+    # Both architectures build on Apple silicon; x86_64 is cross-compiled.
+    strategy:
+      matrix:
+        arch: [arm64, x86_64]
     runs-on: macos-15
     timeout-minutes: 120
     outputs:
@@ -38,9 +42,11 @@ jobs:
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
       - run: rustup toolchain install
+      - if: matrix.arch == 'x86_64'
+        run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release
+          key: release-${{ matrix.arch }}
       # The cache restores target/, including an earlier run's release
       # output, which scripts/release-macos refuses to replace.
       - run: rm -rf target/macos-release
@@ -53,14 +59,14 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: scripts/release-macos
+        run: scripts/release-macos ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
-          name: draftmux-${{ steps.version.outputs.version }}-macos
+          name: draftmux-${{ steps.version.outputs.version }}-macos-${{ matrix.arch }}
           path: |
-            target/macos-release/${{ steps.version.outputs.version }}/*.dmg
-            target/macos-release/${{ steps.version.outputs.version }}/*.tar.gz
-            target/macos-release/${{ steps.version.outputs.version }}/*.sha256
+            target/macos-release/${{ steps.version.outputs.version }}/${{ matrix.arch }}/*.dmg
+            target/macos-release/${{ steps.version.outputs.version }}/${{ matrix.arch }}/*.tar.gz
+            target/macos-release/${{ steps.version.outputs.version }}/${{ matrix.arch }}/*.sha256
           if-no-files-found: error
 
   linux:
@@ -116,9 +122,11 @@ jobs:
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/draftmux/Cargo.toml | head -n 1)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
       - run: rustup toolchain install
+      - if: matrix.arch == 'x86_64'
+        run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release
+          key: release-${{ matrix.arch }}
       # Keeps earlier runs' release output out of the cache.
       - run: rm -rf target/windows-release
       - name: Build
@@ -203,7 +211,8 @@ jobs:
           path: tap
       - uses: actions/download-artifact@v4
         with:
-          name: draftmux-${{ needs.macos.outputs.version }}-macos
+          pattern: draftmux-${{ needs.macos.outputs.version }}-macos-*
+          merge-multiple: true
           path: dist
       - name: Write the cask and push it to the tap
         env:
@@ -211,7 +220,8 @@ jobs:
         run: |
           mkdir -p tap/Casks
           scripts/homebrew-cask "$VERSION" "dist/Draftmux-$VERSION-arm64.sha256" \
-            'https://github.com/raine/draftmux/releases/download/v#{version}/Draftmux-#{version}-arm64.dmg' \
+            "dist/Draftmux-$VERSION-x86_64.sha256" \
+            'https://github.com/raine/draftmux/releases/download/v#{version}/Draftmux-#{version}-#{arch}.dmg' \
             https://github.com/raine/draftmux >tap/Casks/draftmux.rb
           cd tap
           git config user.name "github-actions[bot]"
